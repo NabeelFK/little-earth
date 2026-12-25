@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy, Little Earth</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+body { margin: 0; background: #e8eff6; color: #14253c; font: 17px/1.55 system-ui, sans-serif; }
+header { background: #1d4e89; color: #fbfdfe; padding: 26px 20px; }
+header > *, main { max-width: 640px; margin: 0 auto; }
+h1 { font-size: 30px; line-height: 1.15; }
+main { padding: 12px 20px 56px; }
+h2 { font-size: 20px; line-height: 1.3; margin: 30px 0 6px; color: #143a69; }
+p { margin: 0 0 12px; } li { margin: 0 0 8px; } ul { padding-left: 22px; }
+a { color: #1d4e89; } a:focus-visible { outline: 3px solid #1d4e89; outline-offset: 3px; }
+</style>
+</head>
+<body>
+<header><h1>Privacy in Little Earth</h1></header>
+<main>
+<p>Watching needs no account. If you add a citizen, their name is public and nothing asks who you are. There are no ads and no analytics.</p>
+
+<h2>If you only watch</h2>
+<p>The site is hosted by Cloudflare and its database by Supabase. Like any web host, both receive your IP address and browser type with each request and may keep them in their logs for a while. Your browser saves your settings and a copy of the world so the next visit starts faster.</p>
+
+<h2>If you add a citizen</h2>
+<ul>
+<li><b>Public:</b> the name you type, the look and personality you choose, and when you joined. Anyone can see these and link to them, so use a nickname, not your full name.</li>
+<li><b>An anonymous account:</b> created when you first join or report a name. It is a random ID with no email or password. Supabase keeps your IP address and browser type with that sign-in.</li>
+<li><b>A visitor check:</b> Cloudflare Turnstile runs once, when that account is created, to keep bots out. Cloudflare looks at your IP address and signals from your browser. See <a href="https://www.cloudflare.com/turnstile-privacy-policy/">Cloudflare’s Turnstile privacy notice</a>.</li>
+</ul>
+
+<h2>Your browser is your key</h2>
+<p>The proof that a citizen is yours is saved only in the browser you used. If you clear this site’s data or switch devices, the citizen lives on, but you can no longer remove their name yourself.</p>
+
+<h2>Limits on joining</h2>
+<p>To stop floods of new citizens, the database counts how many people join from the same network. It stores a scrambled code made from your network address, not the address itself. The code is deleted the first time anyone joins after it is a day old.</p>
+<p>If you report a name, your anonymous ID and the same kind of code are kept with the report, so that one person cannot hide a name alone. They are deleted the first time anyone sends a report after yours is 30 days old.</p>
+
+<h2>Removing your name</h2>
+<p>Open your citizen in the browser you joined with and choose “Remove my name from this citizen”. The name is erased from the list of citizens straight away, and so is the link between that citizen and your anonymous account. It cannot be undone.</p>
+<p>The character stays, as “A quiet neighbour”, with the same look, personality and joining date. The anonymous account itself also stays, no longer connected to any name you removed. Saved copies of the world can contain the old name until they are replaced, though the site stops showing it. Pictures and cards that people have already saved are out of reach.</p>
+
+<h2>If this copy is not connected</h2>
+<p>When the sign says “On this device” or “Sandbox”, citizens you add stay in your browser and none of the joining steps above happen.</p>
+
+<p><a href="/">Back to Little Earth</a></p>
+</main>
+</body>
+</html>

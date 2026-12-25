@@ -1,0 +1,15 @@
+{
+  // Static files only. There is no "main", so no Worker code exists to run or be billed for.
+  // The name is also the address: https://watch.littleearth.workers.dev
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "watch",
+  "compatibility_date": "2026-12-24",
+  "workers_dev": true,
+  // No extra public addresses for old or unfinished versions, which would all share the live world.
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist",
+    // The app is one page, and everything it links to is a query on "/".
+    "not_found_handling": "404-page"
+  }
+}

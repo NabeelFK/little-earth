@@ -1,0 +1,1 @@
+{ "name": "Little Earth", "short_name": "Little Earth", "description": "A little world that lives on the internet. Come be part of it.", "start_url": "/", "display": "standalone", "background_color": "#a9cbe0", "theme_color": "#1d4e89", "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }] }

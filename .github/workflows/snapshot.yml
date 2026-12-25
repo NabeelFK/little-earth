@@ -1,0 +1,22 @@
+# Optional. Publishes the current world state so new visitors catch up quickly.
+# The world does not depend on this running: without it, browsers simulate the gap themselves.
+# Needs two repository secrets, SUPABASE_URL and SUPABASE_SECRET_KEY.
+name: Publish world snapshot
+on:
+  schedule: [{ cron: '17 */6 * * *' }]
+  workflow_dispatch:
+jobs:
+  snapshot:
+    if: vars.LITTLE_EARTH_SNAPSHOTS == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run snapshot -- --publish
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}

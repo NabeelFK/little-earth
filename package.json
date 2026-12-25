@@ -1,0 +1,48 @@
+{
+  "name": "little-earth",
+  "private": true,
+  "version": "1.0.0",
+  "description": "A little world that lives on the internet. Come be part of it.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run --dir tests",
+    "test:shared": "node scripts/e2e-shared.mjs",
+    "test:e2e": "node scripts/e2e.mjs",
+    "typecheck": "tsc --noEmit",
+    "simulate": "tsx scripts/simulate.ts",
+    "snapshot": "tsx scripts/snapshot.ts",
+    "test:db": "vitest run --dir supabase/tests",
+    "test:worker": "node scripts/e2e-worker.mjs",
+    "build:deploy": "node scripts/check-env.mjs && npm run build",
+    "deploy": "npm run build:deploy && wrangler deploy",
+    "deploy:dry": "npm run build && wrangler deploy --dry-run"
+  },
+  "dependencies": {
+    "@fontsource/barlow": "^5.3.1",
+    "@fontsource/barlow-semi-condensed": "^5.3.1",
+    "@supabase/supabase-js": "^2.121.0",
+    "idb-keyval": "^6.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.188.0",
+    "zustand": "^5.1.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "fake-indexeddb": "^6.2.9",
+    "playwright-core": "^1.66.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  }
+}
