@@ -88,20 +88,25 @@ function catchUp(budgetMs: number, report = false): boolean {
 }
 
 /** Where a jump is heading, or 0. Each piece is short, so a request to stop is heard between two of them. */
-let jumpTo = 0;
+let jumpTo = 0, told = 0;
+/** Whatever arrives during a jump waits for the end, so nobody is shown a year in between. */
+let held: ToWorker[] = [];
+/** Just landed: people get their places as soon as the page confirms the new date. */
+let fresh = false;
 function leap() {
   if (!jumpTo) return;
   try {
     const t0 = performance.now();
     while (sim.w.m < jumpTo && performance.now() - t0 < 120) stepOnce(jumpTo - sim.w.m < 48);
-    if (sim.w.m >= jumpTo) land(); else { post({ type: 'jumping', m: sim.w.m }); setTimeout(leap); }
+    if (sim.w.m >= jumpTo) land(); else { if (t0 - told > 250) { told = t0; post({ type: 'jumping', m: sim.w.m }); } setTimeout(leap); }
   } catch (e) { post({ type: 'error', message: String((e as Error).stack ?? e) }); land(); }
 }
 function land() {
-  jumpTo = 0;
+  jumpTo = 0; fresh = true;
   if (saves.at(-1)?.m !== sim.w.m) { saves.push(sim.clone()); if (saves.length > 4) saves.shift(); }
-  post({ type: 'landed', m: sim.w.m });
   publish();
+  post({ type: 'landed', m: sim.w.m });
+  const late = held; held = []; for (const m of late) receive(m);
 }
 
 function publish() {
@@ -244,8 +249,9 @@ function loop() {
   } catch (e) { post({ type: 'error', message: String((e as Error).stack ?? e) }); }
 }
 
-self.onmessage = (ev: MessageEvent<ToWorker>) => {
-  const m = ev.data;
+self.onmessage = (ev: MessageEvent<ToWorker>) => receive(ev.data);
+function receive(m: ToWorker) {
+  if (jumpTo && (m.type === 'ask' || m.type === 'names' || m.type === 'regs')) { held.push(m); return; }
   try {
     switch (m.type) {
       case 'warm': if (!sim) sim = new Sim(makeTerrain(m.seed)); break;
@@ -272,8 +278,8 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
         break;
       }
       case 'names': hidden = new Set(m.hidden); if (ready) publish(); break;
-      case 'clock': clock = m.clock; legEnd.clear(); break;
-      case 'jump': if (ready && !jumpTo && m.to > sim.w.m) { jumpTo = m.to; leap(); } else if (!jumpTo) post({ type: 'landed', m: sim.w.m }); break;
+      case 'clock': clock = m.clock; legEnd.clear(); if (fresh) { fresh = false; feed(120); } break;
+      case 'jump': if (ready && !jumpTo && m.to > sim.w.m) { jumpTo = m.to; told = 0; leap(); } else if (!jumpTo) post({ type: 'landed', m: sim.w.m }); break;
       case 'stop': if (jumpTo) land(); break;
       case 'near': focus = [m.x, m.z]; roster = null; break;
       case 'ask': {
@@ -288,5 +294,5 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       }
     }
   } catch (e) { post({ type: 'error', message: String((e as Error).stack ?? e) }); }
-};
+}
 setInterval(loop, 400);

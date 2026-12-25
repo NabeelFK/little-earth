@@ -92,6 +92,7 @@ export class WorldClient {
     switch (m.type) {
       case 'progress': setUi({ progress: { year: m.year, of: m.of } }); break;
       case 'view': {
+        if (useUi.getState().jump) { this.arrival = m; break; }
         if (this.first) performance.mark('le:simulated');
         if (isSandbox && !this.first) this.wait(m.view.m);
         this.engine.setView(m.view);
@@ -118,6 +119,7 @@ export class WorldClient {
   /** Uses the list every page already holds, so it costs no request. Removing a name keeps its row, so nobody drops out of the count. */
   private tally() { if (this.key === 'shared') setUi({ added: this.regs.length || useUi.getState().status === 'live' ? this.regs.length : null }); }
   private second() {
+    if (useUi.getState().jump) return;
     const t = this.time(); setUi({ t }); this.tally();
     this.count();
     const u = useUi.getState();
@@ -146,17 +148,20 @@ export class WorldClient {
 
   /** Sandbox only. The shared world's clock is not negotiable. */
   setSpeed(speed: number) { if (!isSandbox || useUi.getState().jump) return; const now = Date.now(); this.setClock({ real: now, sim: this.time(), simRate: speed / this.monthMs, day: this.day(), dayRate: (Math.min(speed, 3) * DAYS_PER_MONTH) / this.monthMs }); setUi({ speed }); }
-  private later = 0;
+  private later = 0; private arrival: FromWorker | null = null;
   /** Sandbox only. Holds the clock still while the worker lives through the months in between. */
   jump(to: number) {
     const from = this.time(), end = LAST_YEAR * MONTHS_PER_YEAR; to = Math.min(to, end, from + MAX_JUMP * MONTHS_PER_YEAR); if (!isSandbox || useUi.getState().jump || !(to > from)) return;
-    this.later = to; setUi({ jump: { from, at: from, to } }); this.setClock({ ...this.clock, real: Date.now(), sim: from, simRate: 0, day: this.day(), dayRate: 0 }); this.post({ type: 'jump', to: Math.floor(to) });
+    this.later = to; this.arrival = null; setUi({ jump: { from, at: from, to } }); this.engine.frozen = true;
+    // Unlike a change of speed, this keeps everyone's current steps, so nobody disappears from the still picture.
+    this.clock = { ...this.clock, real: Date.now(), sim: from, simRate: 0, day: this.day(), dayRate: 0 }; this.engine.setClock(this.clock); this.post({ type: 'clock', clock: this.clock }); this.post({ type: 'jump', to: Math.floor(to) });
   }
   stopJump() { if (isSandbox) this.post({ type: 'stop' }); }
-  /** Arrives at the exact moment asked for, or at the month a stopped jump had reached. */
+  /** Arrives at the exact moment asked for, or at the month a stopped jump had reached. Date and scene change together, between two frames. */
   private land(m: number) {
     const j = useUi.getState().jump; if (!j) return; const sim = m >= Math.floor(j.to) ? j.to : Math.max(j.from, m); this.later = 0;
     this.clock = { ...this.clock, real: Date.now(), sim }; setUi({ jump: null, t: sim }); this.setSpeed(useUi.getState().speed);
+    const view = this.arrival; this.arrival = null; if (view) this.receive(view); this.engine.frozen = false;
   }
   /** A sandbox runs no faster than this device can simulate, and does not race to make up for time spent asleep. */
   private wait(m: number) {
@@ -183,7 +188,7 @@ export class WorldClient {
   tour(on: boolean) { this.engine.setCinematic(on); setUi({ cinematic: on, following: 0, caption: '' }); }
 
   private picked(p: Pick) {
-    const u = useUi.getState(); if (u.panel === 'join') return;
+    const u = useUi.getState(); if (u.panel === 'join' || u.jump) return;
     if (p.kind === 'citizen') void this.openCitizen(p.id); else if (p.kind === 'building') void this.openBuilding(p.id); else if (u.panel === 'citizen' || u.panel === 'building' || u.panel === 'town' || u.panel === 'time') setUi({ panel: null });
   }
 

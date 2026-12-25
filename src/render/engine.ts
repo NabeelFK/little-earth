@@ -57,6 +57,8 @@ export class Engine {
   private lastGrow = 0;
   private rotors: { mesh: InstancedMesh; at: [number, number, number, number, number][] }[] = [];
   private dirty = true;
+  /** Holds the picture still during a sandbox jump. Nothing is drawn unless the camera or the window moves. */
+  frozen = false; private stillAt = '';
   private cullKey = '';
   private raf = 0; private last = 0; private secs = 0; private frame = 0;
   private quality: Quality = 'auto'; private tier = 2; private avg = 12; private slow = 0; private settle = 0;
@@ -276,7 +278,7 @@ export class Engine {
   start() {
     this.last = performance.now();
     // Every frame on screens up to 90 Hz, every other one on faster screens.
-    const loop = (t: number) => { this.raf = requestAnimationFrame(loop); if (t - this.last < 11) return; const dt = Math.min(0.1, (t - this.last) / 1000); this.track(t - this.last, dt); this.last = t; this.tick(dt); };
+    const loop = (t: number) => { this.raf = requestAnimationFrame(loop); if (t - this.last < 11) return; const dt = Math.min(0.1, (t - this.last) / 1000); if (!this.frozen) this.track(t - this.last, dt); this.last = t; this.tick(dt); };
     this.raf = requestAnimationFrame(loop);
   }
   private track(ms: number, dt: number) {
@@ -287,7 +289,12 @@ export class Engine {
 
   tick(dt: number) {
     const now = Date.now(), simT = simAt(this.clock, now), day = dayAt(this.clock, now); this.secs += this.reduced ? dt * 0.35 : dt; this.frame++;
-    this.keyTick(dt); this.direct(dt);
+    this.keyTick(dt);
+    if (this.frozen) {
+      this.rig.update(dt); this.secs -= this.reduced ? dt * 0.35 : dt; dt = 0;
+      const { x, z, size, yaw, pitch } = this.rig.now, at = [x, z, size, yaw, pitch, this.rig.offset.x, this.rig.offset.y].map((v) => v.toFixed(3)).join();
+      if (at === this.stillAt && !this.dirty) return; this.stillAt = at;
+    } else this.direct(dt);
     if (this.view && this.growing.length && now - this.lastGrow > (this.clock.simRate > 1e-5 ? 500 : 5000)) { this.lastGrow = now; this.placeBuildings(); }
     if (this.following) { const a = this.crowd.agents.get(this.following); if (!a || (a.cit && a.cit.died >= 0 && a.cit.died <= simT)) { this.following = 0; this.onFollowLost?.(); } else if (a.placed) { const g = this.rig.goal; if (this.rig.flying) { const f = (this.rig as unknown as { flight: { to: { x: number; z: number } } }).flight; f.to.x = a.x; f.to.z = a.z; } g.x = a.x; g.z = a.z; } }
     this.rig.update(dt);

@@ -40,5 +40,10 @@ describe('jumping in the worker', () => {
     out.length = 0; send({ type: 'jump', to: 12_000 }); await until('jumping'); send({ type: 'stop' }); const { m } = (await until('landed')) as { m: number };
     expect(m).toBeGreaterThan(363); expect(m).toBeLessThan(2000); await new Promise((r) => setTimeout(r, 300)); expect((await world()).m).toBe(m);
   }, 60_000);
+  it('shows nothing from the years in between, and answers questions only on arrival', async () => {
+    const { m } = await world(); out.length = 0; send({ type: 'jump', to: m + 90 }); send({ type: 'ask', q: 2, what: 'export', arg: 0 }); send({ type: 'names', hidden: [] }); await until('answer');
+    const told = out.filter((x) => x.type !== 'jumping' && x.type !== 'legs'); expect(told.slice(0, 3).map((x) => x.type)).toEqual(['view', 'landed', 'answer']);
+    expect(told[0]).toMatchObject({ view: { m: m + 90 } }); expect((told[2] as { data: World }).data.m).toBe(m + 90);
+  }, 60_000);
   it('answers a jump to the past without moving', async () => { const { m } = await world(); out.length = 0; send({ type: 'jump', to: 5 }); expect(await until('landed')).toEqual({ type: 'landed', m }); });
 });
