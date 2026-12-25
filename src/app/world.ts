@@ -1,5 +1,5 @@
 import { get, set } from 'idb-keyval';
-import { DAYS_PER_MONTH, worldTime } from '../shared/time';
+import { DAYS_PER_MONTH, MONTHS_PER_YEAR, worldTime } from '../shared/time';
 import { EPOCH_MS, WORLD_MONTH_MS, WORLD_SEED } from '../shared/config';
 import { dayAt, simAt, type Clock, type FromWorker, type Profile, type SearchHit, type ToWorker, type BuildingInfo } from '../shared/protocol';
 import { REG_BASE, type Registration, type World } from '../sim/types';
@@ -8,6 +8,7 @@ import { LocalRegistry, store as kv } from '../net/local';
 import { JoinError, type JoinRequest, type Registry } from '../net/registry';
 import { humanCheck, SITE_KEY } from './check';
 import { sandboxStart } from './links';
+import { LAST_YEAR, MAX_JUMP } from './pace';
 import { Engine, type Pick } from '../render/engine';
 import { setUi, toast, useUi, type Status } from './store';
 
@@ -68,11 +69,14 @@ export class WorldClient {
     const target = Math.floor(sim), good = (w: World | null | undefined): w is World => !!w && w.seed === seed && w.m <= target && w.m > 0; let snap: World | null = null;
     if (!isSandbox || target > 0) {
       const mine = isSandbox ? null : await get<World>(`world:${this.key}`, kv).catch(() => null); if (good(mine) && this.fits(mine)) snap = mine;
-      if ((!snap || target - snap.m > 24) && status === 'live') { const s = await this.registry.snapshot(); if (good(s) && this.fits(s) && s.m > (snap?.m ?? -1)) snap = s; }
+      // About half a megabyte, so a world saved within the last ten years catches up by itself.
+      if ((!snap || target - snap.m > 120) && status === 'live') { const s = await this.registry.snapshot(); if (good(s) && this.fits(s) && s.m > (snap?.m ?? -1)) snap = s; }
       if (!snap) { try { const text = await this.genesis; if (text) { const s = await unpackWorld(text); if (good(s) && this.fits(s)) snap = s; } } catch { /* fall back to simulating from year 0 */ } }
     }
-    setUi({ status, t: sim }); performance.mark('le:state');
-    this.engine.setClock(this.clock);
+    // Far into a sandbox, open on the world shipped with the page and jump from there, where it can be watched and stopped.
+    if (isSandbox && snap && target - snap.m > 120) { this.later = sim; this.clock = { ...this.clock, sim: snap.m, day: snap.m * DAYS_PER_MONTH }; }
+    setUi({ status, t: this.clock.sim }); performance.mark('le:state');
+    this.tally(); this.engine.setClock(this.clock);
     this.post({ type: 'init', seed, epochMs: this.epochMs, monthMs: this.monthMs, clock: this.clock, regs: this.regs, snapshot: snap });
     void this.refreshMine(); this.lastPoll = Date.now(); if (status === 'live') void this.names().catch(() => {});
     this.timer = window.setInterval(() => this.second(), 1000);
@@ -89,13 +93,16 @@ export class WorldClient {
       case 'progress': setUi({ progress: { year: m.year, of: m.of } }); break;
       case 'view': {
         if (this.first) performance.mark('le:simulated');
+        if (isSandbox && !this.first) this.wait(m.view.m);
         this.engine.setView(m.view);
         setUi({ towns: m.view.settlements, events: m.view.events, history: m.view.history, techs: m.view.techs });
         this.count();
-        if (this.first) { this.first = false; this.engine.openShot(); this.engine.start(); performance.mark('le:placed'); setTimeout(() => { performance.mark('le:ready'); setUi({ ready: true, progress: null }); void this.openLink(); }, 60); }
+        if (this.first) { this.first = false; this.engine.openShot(); this.engine.start(); performance.mark('le:placed'); setTimeout(() => { performance.mark('le:ready'); setUi({ ready: true, progress: null }); if (this.later) this.jump(this.later); void this.openLink(); }, 60); }
         else void this.refreshOpen();
         break;
       }
+      case 'jumping': { const j = useUi.getState().jump; if (j) setUi({ jump: { ...j, at: m.m } }); break; }
+      case 'landed': this.land(m.m); break;
       case 'legs': this.engine.addLegs(m.legs); break;
       case 'save': if (!isSandbox) void set(`world:${this.key}`, m.world, kv).catch(() => {}); break;
       case 'answer': this.asks.get(m.q)?.(m.data); this.asks.delete(m.q); break;
@@ -108,8 +115,10 @@ export class WorldClient {
 
   private count() { const v = this.engine.view; if (!v) return; const t = this.time(); let n = 0; for (const c of v.citizens) if (c.born <= t && (c.died < 0 || c.died > t)) n++; setUi({ population: n }); }
 
+  /** Uses the list every page already holds, so it costs no request. Removing a name keeps its row, so nobody drops out of the count. */
+  private tally() { if (this.key === 'shared') setUi({ added: this.regs.length || useUi.getState().status === 'live' ? this.regs.length : null }); }
   private second() {
-    const t = this.time(); setUi({ t });
+    const t = this.time(); setUi({ t }); this.tally();
     this.count();
     const u = useUi.getState();
     if (u.panel === 'citizen' && u.profile) { const a = this.engine.crowd.current(u.profile.id); if (a) { const s = (this.day() - a.t0) * 600; const raw = s < a.arrive ? a.going : a.doing; const text = raw.replace(/\{c:(\d+)\}/g, (_, id) => this.engine.citizen(Number(id))?.name ?? 'a friend'); if (text !== u.doing) setUi({ doing: text }); } else if (u.doing) setUi({ doing: '' }); }
@@ -132,16 +141,34 @@ export class WorldClient {
   private lastNames = 0;
   /** Removed and hidden names. Asked for at the start, because a saved world may still hold them. */
   private async names() { const hidden = await this.registry.hidden(); this.lastNames = Date.now(); this.post({ type: 'names', hidden }); }
-  private take(fresh: Registration[]) { const seen = new Set(this.regs.map((r) => r.seq)); const add = fresh.filter((r) => !seen.has(r.seq)); if (!add.length) return; this.regs = [...this.regs, ...add].sort((a, b) => a.seq - b.seq); this.post({ type: 'regs', regs: add }); if (this.key === 'shared') void set('regs-cache:shared', this.regs, kv).catch(() => {}); }
+  private take(fresh: Registration[]) { const seen = new Set(this.regs.map((r) => r.seq)); const add = fresh.filter((r) => !seen.has(r.seq)); if (!add.length) return; this.regs = [...this.regs, ...add].sort((a, b) => a.seq - b.seq); this.tally(); this.post({ type: 'regs', regs: add }); if (this.key === 'shared') void set('regs-cache:shared', this.regs, kv).catch(() => {}); }
   private setClock(c: Clock) { this.clock = c; this.engine.setClock(c); this.engine.crowd.clearLegs(); this.post({ type: 'clock', clock: c }); }
 
   /** Sandbox only. The shared world's clock is not negotiable. */
-  setSpeed(speed: number) { if (!isSandbox) return; const now = Date.now(); this.setClock({ real: now, sim: this.time(), simRate: speed / this.monthMs, day: this.day(), dayRate: (Math.min(speed, 3) * DAYS_PER_MONTH) / this.monthMs }); setUi({ speed }); }
+  setSpeed(speed: number) { if (!isSandbox || useUi.getState().jump) return; const now = Date.now(); this.setClock({ real: now, sim: this.time(), simRate: speed / this.monthMs, day: this.day(), dayRate: (Math.min(speed, 3) * DAYS_PER_MONTH) / this.monthMs }); setUi({ speed }); }
+  private later = 0;
+  /** Sandbox only. Holds the clock still while the worker lives through the months in between. */
+  jump(to: number) {
+    const from = this.time(), end = LAST_YEAR * MONTHS_PER_YEAR; to = Math.min(to, end, from + MAX_JUMP * MONTHS_PER_YEAR); if (!isSandbox || useUi.getState().jump || !(to > from)) return;
+    this.later = to; setUi({ jump: { from, at: from, to } }); this.setClock({ ...this.clock, real: Date.now(), sim: from, simRate: 0, day: this.day(), dayRate: 0 }); this.post({ type: 'jump', to: Math.floor(to) });
+  }
+  stopJump() { if (isSandbox) this.post({ type: 'stop' }); }
+  /** Arrives at the exact moment asked for, or at the month a stopped jump had reached. */
+  private land(m: number) {
+    const j = useUi.getState().jump; if (!j) return; const sim = m >= Math.floor(j.to) ? j.to : Math.max(j.from, m); this.later = 0;
+    this.clock = { ...this.clock, real: Date.now(), sim }; setUi({ jump: null, t: sim }); this.setSpeed(useUi.getState().speed);
+  }
+  /** A sandbox runs no faster than this device can simulate, and does not race to make up for time spent asleep. */
+  private wait(m: number) {
+    const u = useUi.getState(); if (u.jump) return; const now = Date.now();
+    if (m >= LAST_YEAR * MONTHS_PER_YEAR) { if (u.speed) { this.setSpeed(0); toast(`The sandbox ends at year ${LAST_YEAR.toLocaleString('en')}.`); } return; }
+    if (this.time() - m > 12 + this.clock.simRate * 2500) { this.clock = { ...this.clock, real: now, sim: m + 0.99, day: this.day() }; this.engine.setClock(this.clock); this.post({ type: 'clock', clock: this.clock }); }
+  }
 
   /* ---------------------------------------------------------------- people */
 
   async refreshMine() { try { const mine = await this.registry.mine(); setUi({ mine }); this.engine.mine = new Set(mine.map((m) => REG_BASE + m.seq)); } catch { /* shown again on the next poll */ } }
-  async join(req: JoinRequest) { const r = await this.registry.join(req); this.take([r]); await this.refreshMine(); setTimeout(() => void this.openCitizen(REG_BASE + r.seq, true), 350); return r; }
+  async join(req: JoinRequest) { if (useUi.getState().jump) throw new JoinError('Wait for the jump to finish, or stop it, then try again.'); const r = await this.registry.join(req); this.take([r]); await this.refreshMine(); setTimeout(() => void this.openCitizen(REG_BASE + r.seq, true), 350); return r; }
   async forget(pid: string) { await this.registry.forget(pid); this.post({ type: 'names', hidden: await this.registry.hidden() }); await this.refreshMine(); setUi({ panel: null }); toast('Your name has been removed.'); }
   async report(pid: string) { try { await this.registry.report(pid); toast('Thank you. The name will be reviewed.'); } catch (e) { toast(e instanceof JoinError ? e.message : 'That did not go through. Try again in a minute.'); } }
 
@@ -151,13 +178,13 @@ export class WorldClient {
   }
   async openBuilding(id: number, go = false) { const b = await this.ask<BuildingInfo | null>('building', id); if (!b) return; setUi({ panel: 'building', building: b }); if (go) this.engine.goBuilding(id); }
   openTown(id: number) { setUi({ panel: 'town', town: id, following: 0 }); this.engine.goTown(id); }
-  private async refreshOpen() { const u = useUi.getState(); if (u.panel === 'citizen' && u.profile) { const p = await this.profile(u.profile.id); if (p && useUi.getState().profile?.id === p.id) setUi({ profile: p }); } }
+  private async refreshOpen() { const u = useUi.getState(); if (u.panel === 'citizen' && u.profile) { const p = await this.profile(u.profile.id); if (p && useUi.getState().profile?.id === p.id) setUi({ profile: p }); else if (!p && isSandbox) setUi({ panel: null, profile: null }); } }
   follow(id: number) { if (useUi.getState().cinematic && id) this.tour(false); this.engine.follow(id); setUi({ following: id }); }
   tour(on: boolean) { this.engine.setCinematic(on); setUi({ cinematic: on, following: 0, caption: '' }); }
 
   private picked(p: Pick) {
     const u = useUi.getState(); if (u.panel === 'join') return;
-    if (p.kind === 'citizen') void this.openCitizen(p.id); else if (p.kind === 'building') void this.openBuilding(p.id); else if (u.panel === 'citizen' || u.panel === 'building' || u.panel === 'town') setUi({ panel: null });
+    if (p.kind === 'citizen') void this.openCitizen(p.id); else if (p.kind === 'building') void this.openBuilding(p.id); else if (u.panel === 'citizen' || u.panel === 'building' || u.panel === 'town' || u.panel === 'time') setUi({ panel: null });
   }
 
   /* ---------------------------------------------------------------- links */

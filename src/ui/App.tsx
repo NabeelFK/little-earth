@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { isSandbox, WorldClient } from '../app/world';
 import { Ambience } from '../app/audio';
 import { savePicture, shareLink } from '../app/share';
-import { setSettings, setUi, useUi, type Panel as PanelName, type Status } from '../app/store';
-import { formatDate, monthName, WEATHER_NAMES, yearOf } from '../shared/time';
+import { setSettings, setUi, toast, useUi, type Panel as PanelName, type Status } from '../app/store';
+import { formatDate, monthName, MONTHS_PER_YEAR, WEATHER_NAMES, yearOf } from '../shared/time';
 import { REG_BASE } from '../sim/types';
+import { planYear, SPEEDS, speedLabel, speedNote, TIMETABLE } from '../app/pace';
 import type { Label, Quality, Stats } from '../render/engine';
 import { Panel } from './bits';
 import { Icon } from './icons';
@@ -40,7 +41,7 @@ function useLabels(world: WorldClient | null) {
 }
 
 function Sign({ world }: { world: WorldClient }) {
-  const t = useUi((s) => Math.floor(s.t)), population = useUi((s) => s.population), status = useUi((s) => s.status), mine = useUi((s) => s.mine), panel = useUi((s) => s.panel);
+  const t = useUi((s) => Math.floor(s.t)), population = useUi((s) => s.population), added = useUi((s) => s.added), status = useUi((s) => s.status), mine = useUi((s) => s.mine), panel = useUi((s) => s.panel);
   const [open, setOpen] = useState(false), me = mine[0], [word, note] = STATUS[status];
   const [kind, setKind] = useState(world.engine.sky.kind); useEffect(() => { const id = setInterval(() => setKind(world.engine.sky.kind), 2000); return () => clearInterval(id); }, [world]);
   return (
@@ -50,18 +51,19 @@ function Sign({ world }: { world: WorldClient }) {
         <p className="date">{monthName(t)}, year {yearOf(t)}</p>
         <p className="wx">{WEATHER_NAMES[kind]}</p>
         <p className="pop"><b>{population.toLocaleString()}</b> people</p>
+        {added !== null && <p className="added">{added.toLocaleString()} {added === 1 ? 'citizen' : 'citizens'} added by visitors</p>}
         <button className={`lamp ${status}`} aria-expanded={open} onClick={() => setOpen(!open)}><i />{word}</button>
-        {open && <p className="lamp-note">{note}</p>}
+        {open && <p className="lamp-note">{note}{added !== null && ' The visitor count covers every citizen ever added, including those who have since died.'}</p>}
       </div>
       {me ? <button className="arrow" onClick={() => void world.openCitizen(REG_BASE + me.seq, true)}>Find {me.name}</button> : <button className="arrow" aria-expanded={panel === 'join'} onClick={() => setUi({ panel: 'join' })}>Join the world</button>}
     </div>
   );
 }
 
+const B = ({ icon, label, on, act }: { icon: string; label: string; on?: boolean; act: () => void }) => <button className="tool" aria-label={label} title={label} aria-pressed={on} onClick={act}><Icon name={icon} /></button>;
 function Tools({ world, audio }: { world: WorldClient; audio: Ambience }) {
   const panel = useUi((s) => s.panel), cinematic = useUi((s) => s.cinematic), settings = useUi((s) => s.settings);
   const flip = (p: PanelName) => setUi({ panel: panel === p ? null : p }), rig = world.engine.rig;
-  const B = ({ icon, label, on, act, cls = '' }: { icon: string; label: string; on?: boolean; act: () => void; cls?: string }) => <button className={`tool ${cls}`} aria-label={label} title={label} aria-pressed={on} onClick={act}><Icon name={icon} /></button>;
   return (
     <div className="tools">
       <div className="tray view" role="group" aria-label="View">
@@ -70,6 +72,7 @@ function Tools({ world, audio }: { world: WorldClient; audio: Ambience }) {
       <div className="tray" role="group" aria-label="World">
         <B icon="find" label="Find someone" on={panel === 'find'} act={() => flip('find')} />
         <B icon="book" label="Chronicle" on={panel === 'chronicle'} act={() => flip('chronicle')} />
+        <B icon="clock" label="Time in Little Earth" on={panel === 'time'} act={() => flip('time')} />
         <B icon="tour" label="Camera tour" on={cinematic} act={() => world.tour(!cinematic)} />
         <B icon={settings.sound ? 'soundOn' : 'soundOff'} label="Sound" on={settings.sound} act={() => { const on = !settings.sound; setSettings({ sound: on }); if (on) void audio.start(settings.volume); else audio.stop(); }} />
         <B icon="settings" label="Settings" on={panel === 'settings'} act={() => flip('settings')} />
@@ -96,15 +99,36 @@ function SettingsPanel({ world, audio }: { world: WorldClient; audio: Ambience }
       <h3>Shortcuts</h3>
       <dl className="keys"><dt>Drag, or W A S D</dt><dd>Move</dd><dt>Scroll, or + and −</dt><dd>Zoom</dd><dt>Right-drag, or Q and E</dt><dd>Turn</dd><dt>/</dt><dd>Find someone</dd><dt>C</dt><dd>Chronicle</dd><dt>T</dt><dd>Camera tour</dd><dt>F</dt><dd>Ambient mode</dd><dt>H</dt><dd>Hide everything</dd></dl>
       <div className="row"><button className="btn" onClick={() => setUi({ hidden: true, panel: null })}><Icon name="hide" />Hide everything</button>{!isSandbox && <a className="btn" href="?sandbox">Open a sandbox</a>}{isSandbox && <a className="btn" href="./">Leave the sandbox</a>}</div>
-      <div className="fine"><a className="ref" href="/privacy.html" target="_blank" rel="noopener">Privacy</a></div>
+      <div className="fine links"><a className="ref" href="/privacy.html" target="_blank" rel="noopener">Privacy</a><a className="ref" href="https://github.com/NabeelFK/little-earth" target="_blank" rel="noopener noreferrer" aria-label="Source code on GitHub, opens in a new tab"><Icon name="code" />Source code</a></div>
       <div className="fine"><button className="ref" onClick={() => setPerf(!perf)}>{perf ? 'Hide drawing details' : 'Drawing details'}</button>{perf && st && <p className="note">{st.fps} frames a second at {st.tier} quality. {st.calls} draw calls, {(st.tris / 1e6).toFixed(2)} million triangles, {st.people} people in view{st.heap ? `, ${st.heap} MB of memory` : ''}.</p>}</div>
     </Panel>
   );
 }
 
 function SandboxBar({ world }: { world: WorldClient }) {
-  const speed = useUi((s) => s.speed);
-  return <div className="timebar" role="radiogroup" aria-label="Sandbox speed">{([[0, 'Pause'], [1, 'Real time'], [60, '2 months a minute'], [720, '2 years a minute'], [7200, '20 years a minute']] as const).map(([v, l]) => <button key={v} role="radio" aria-checked={speed === v} onClick={() => world.setSpeed(v)}>{l}</button>)}</div>;
+  const speed = useUi((s) => s.speed), jump = useUi((s) => s.jump), t = useUi((s) => s.t), [year, setYear] = useState(''), first = useRef<HTMLButtonElement>(null), was = useRef(false);
+  // The stop button takes the place of the one that was pressed, and gives focus back when it goes.
+  useEffect(() => { if (was.current && !jump && document.activeElement === document.body) first.current?.focus({ preventScroll: true }); was.current = !!jump; }, [jump]);
+  const plan = planYear(year, t), back = 'restart' in plan;
+  const go = () => { if ('say' in plan) toast(plan.say); else if ('restart' in plan) location.assign(`?sandbox&year=${plan.restart}`); else { world.jump(plan.to); setYear(''); } };
+  return (
+    <div className="timebar" role="group" aria-label="Sandbox time">
+      <div className="speeds" role="radiogroup" aria-label="Speed">{SPEEDS.map((v) => <button key={v} role="radio" aria-checked={speed === v} aria-label={v ? `${speedLabel(v)}, ${speedNote(v)}` : 'Pause'} title={v ? speedNote(v) : undefined} disabled={!!jump} onClick={() => world.setSpeed(v)}>{speedLabel(v)}</button>)}</div>
+      {jump ? <div className="jumps"><progress aria-label="Jump progress" max={jump.to - jump.from} value={jump.at - jump.from} /><span className="at">Year {yearOf(jump.at).toLocaleString('en')} of {yearOf(jump.to).toLocaleString('en')}</span><button autoFocus onClick={() => world.stopJump()}>Stop here</button></div>
+        : <form className="jumps" onSubmit={(e) => { e.preventDefault(); go(); }}>{[1, 10, 100].map((y) => <button key={y} type="button" ref={y === 1 ? first : undefined} aria-label={`Jump ahead ${y} year${y > 1 ? 's' : ''}`} onClick={() => world.jump(world.time() + y * MONTHS_PER_YEAR)}>+{y}{y === 1 ? ' year' : ''}</button>)}<input inputMode="numeric" maxLength={6} aria-label="Go to year" placeholder="Go to year" value={year} onChange={(e) => setYear(e.target.value)} /><button title={back ? 'Replays history from the beginning. Citizens you added to this sandbox are cleared.' : undefined}>{back ? 'Restart there' : 'Go'}</button></form>}
+    </div>
+  );
+}
+
+function TimePanel() {
+  const speed = useUi((s) => s.speed), jump = useUi((s) => s.jump);
+  return (
+    <Panel title="Time in Little Earth" label="Time in Little Earth">
+      <p>Time moves faster here, and it never waits. People go on working, marrying and building even when nobody is visiting.</p>
+      {isSandbox && <div className="legacy"><p><b>This sandbox is {jump ? 'jumping ahead' : speed ? `running at ${speedLabel(speed)}` : 'paused'}.</b>{!jump && speed ? ` That is ${speedNote(speed)}.` : ''} Its controls never affect the public world, which always keeps the pace below.</p></div>}
+      <table className="spans"><thead><tr><th scope="col">Real time</th><th scope="col">{isSandbox ? 'Public world' : 'Little Earth'}</th></tr></thead><tbody>{TIMETABLE.map(([real, here]) => <tr key={real}><th scope="row">{real}</th><td>{here}</td></tr>)}</tbody></table>
+    </Panel>
+  );
 }
 
 export function App() {
@@ -139,7 +163,7 @@ export function App() {
       <div className="labels" ref={labels} aria-hidden="true" />
       <div className={`veil${ready ? ' gone' : ''}`} aria-hidden={ready}><div className="plate brand"><h1>Little Earth</h1></div><p>{fatal ?? (progress ? `Catching up on ${progress.of} years of history. Year ${progress.year}.` : 'Waking the world up.')}</p></div>
       {ready && world && audio && !quiet && <><Sign world={world} /><Tools world={world} audio={audio} />{isSandbox && <SandboxBar world={world} />}</>}
-      {ready && world && audio && !quiet && <>{panel === 'join' && <Join world={world} />}{panel === 'citizen' && <CitizenPanel world={world} />}{panel === 'building' && <BuildingPanel world={world} />}{panel === 'town' && <TownPanel world={world} />}{panel === 'find' && <FindPanel world={world} />}{panel === 'chronicle' && <Chronicle world={world} />}{panel === 'settings' && <SettingsPanel world={world} audio={audio} />}</>}
+      {ready && world && audio && !quiet && <>{panel === 'join' && <Join world={world} />}{panel === 'citizen' && <CitizenPanel world={world} />}{panel === 'building' && <BuildingPanel world={world} />}{panel === 'town' && <TownPanel world={world} />}{panel === 'find' && <FindPanel world={world} />}{panel === 'chronicle' && <Chronicle world={world} />}{panel === 'time' && <TimePanel />}{panel === 'settings' && <SettingsPanel world={world} audio={audio} />}</>}
       {ready && cinematic && caption && <p className="caption" key={caption}>{caption}</p>}
       {ready && world && !quiet && !!following && panel !== 'citizen' && <button className="unfollow" onClick={() => world.follow(0)}>Stop following {world.engine.citizen(following)?.name}</button>}
       {ready && world && quiet && <div className="quiet-bar"><span className="mark">Little Earth</span><span>{formatDate(t)}</span><button onClick={() => (ambient ? leaveAmbient(world) : setUi({ hidden: false }))}>{ambient ? 'Leave ambient mode' : 'Show controls'}</button></div>}

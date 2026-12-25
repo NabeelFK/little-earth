@@ -52,10 +52,10 @@ function rich(text: string): Rich {
 
 /* ---------------------------------------------------------------- stepping */
 
-function stepOnce() {
+function stepOnce(keep = true) {
   const m = sim.w.m + 1;
   sim.step(regs.filter((r) => r.seq > 0 && eff(r) === m).sort((a, b) => a.seq - b.seq));
-  if (sim.w.m % 12 === 0) { saves.push(sim.clone()); if (saves.length > 4) saves.shift(); }
+  if (keep && sim.w.m % 12 === 0) { saves.push(sim.clone()); if (saves.length > 4) saves.shift(); }
 }
 
 /** A state is only usable if it folded in exactly the registrations we know took effect by then. */
@@ -85,6 +85,23 @@ function catchUp(budgetMs: number, report = false): boolean {
     if (t - t0 > budgetMs) break;
   }
   return sim.w.m !== start;
+}
+
+/** Where a jump is heading, or 0. Each piece is short, so a request to stop is heard between two of them. */
+let jumpTo = 0;
+function leap() {
+  if (!jumpTo) return;
+  try {
+    const t0 = performance.now();
+    while (sim.w.m < jumpTo && performance.now() - t0 < 120) stepOnce(jumpTo - sim.w.m < 48);
+    if (sim.w.m >= jumpTo) land(); else { post({ type: 'jumping', m: sim.w.m }); setTimeout(leap); }
+  } catch (e) { post({ type: 'error', message: String((e as Error).stack ?? e) }); land(); }
+}
+function land() {
+  jumpTo = 0;
+  if (saves.at(-1)?.m !== sim.w.m) { saves.push(sim.clone()); if (saves.length > 4) saves.shift(); }
+  post({ type: 'landed', m: sim.w.m });
+  publish();
 }
 
 function publish() {
@@ -213,12 +230,14 @@ function search(q: string): SearchHit[] {
 
 /* ---------------------------------------------------------------- loop */
 
+let shown = 0;
 function loop() {
-  if (!ready) return;
+  if (!ready || jumpTo) return;
   try {
-    const fast = clock.simRate * monthMs > 4;
-    if (catchUp(fast ? 160 : 400)) {
-      publish();
+    const pace = clock.simRate * monthMs, fast = pace > 4;
+    // At a sandbox's highest speeds, fewer and larger steps: redrawing the towns costs more than simulating them.
+    if ((pace < 2000 || performance.now() - shown > 900) && catchUp(fast && pace < 2000 ? 160 : 400)) {
+      shown = performance.now(); publish();
       if (sim.w.m % 12 === 0 && !fast) post({ type: 'save', world: sim.clone() });
     }
     feed(45);
@@ -254,6 +273,8 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       }
       case 'names': hidden = new Set(m.hidden); if (ready) publish(); break;
       case 'clock': clock = m.clock; legEnd.clear(); break;
+      case 'jump': if (ready && !jumpTo && m.to > sim.w.m) { jumpTo = m.to; leap(); } else if (!jumpTo) post({ type: 'landed', m: sim.w.m }); break;
+      case 'stop': if (jumpTo) land(); break;
       case 'near': focus = [m.x, m.z]; roster = null; break;
       case 'ask': {
         const data = !ready ? null

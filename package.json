@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit",
     "simulate": "tsx scripts/simulate.ts",
     "snapshot": "tsx scripts/snapshot.ts",
+    "snapshot:check": "tsx --env-file-if-exists=.env.local scripts/snapshot.ts --check",
     "test:db": "vitest run --dir supabase/tests",
     "test:worker": "node scripts/e2e-worker.mjs",
     "build:deploy": "node scripts/check-env.mjs && npm run build",

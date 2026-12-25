@@ -55,11 +55,16 @@ export type ToWorker =
   | { type: 'regs'; regs: Registration[] }
   | { type: 'names'; hidden: number[] }
   | { type: 'clock'; clock: Clock }
+  /** Sandbox only: work ahead to a month, in pieces, until done or told to stop. */
+  | { type: 'jump'; to: number }
+  | { type: 'stop' }
   | { type: 'near'; x: number; z: number }
   | { type: 'ask'; q: number; what: 'profile' | 'building' | 'search' | 'byPid' | 'export'; arg: string | number };
 
 export type FromWorker =
   | { type: 'progress'; year: number; of: number }
+  | { type: 'jumping'; m: number }
+  | { type: 'landed'; m: number }
   | { type: 'view'; view: ViewState }
   | { type: 'legs'; legs: Leg[] }
   | { type: 'save'; world: World }

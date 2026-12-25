@@ -1,21 +1,27 @@
 # Optional. Publishes the current world state so new visitors catch up quickly.
 # The world does not depend on this running: without it, browsers simulate the gap themselves.
-# Needs two repository secrets, SUPABASE_URL and SUPABASE_SECRET_KEY.
+# Needs two repository secrets, SUPABASE_URL and SUPABASE_SECRET_KEY. Runs by hand at any time, and daily once
+# the repository variable LITTLE_EARTH_SNAPSHOTS is "on".
+# Never add a pull_request trigger here: that would run other people's code beside the secret.
 name: Publish world snapshot
 on:
-  schedule: [{ cron: '17 */6 * * *' }]
+  schedule: [{ cron: '17 5 * * *' }]
   workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: snapshot }
 jobs:
   snapshot:
-    if: vars.LITTLE_EARTH_SNAPSHOTS == 'on'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.LITTLE_EARTH_SNAPSHOTS == 'on')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions: { contents: read }
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
-      - run: npm ci
+      # Pinned to exact commits, so a moved tag cannot change what runs here.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts
+      # The only step that can see the key.
       - run: npm run snapshot -- --publish
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
